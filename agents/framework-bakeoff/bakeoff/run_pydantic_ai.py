@@ -51,4 +51,11 @@ def run_pydantic_ai(
         if isinstance(p, ToolCallPart)
     ]
 
-    return Result(answer=result.output, tool_calls=tools, framework="pydantic_ai")
+    usage = result.usage  # a property in 2.x; already summed over every call
+    return Result(
+        answer=result.output,
+        tool_calls=tools,
+        framework="pydantic_ai",
+        tokens_in=usage.input_tokens,
+        tokens_out=usage.output_tokens,
+    )

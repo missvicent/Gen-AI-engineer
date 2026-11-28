@@ -138,3 +138,25 @@ def test_undecided_keeps_rows_order():
         "observability": "crewai",
     }
     assert undecided(m) == ["durability", "complexity", "cost"]
+
+
+def test_crashed_runs_are_skipped():
+    """bench.py records a crash as {"framework", "latency_s", "error"}: no cost."""
+    from bakeoff.score import matrix
+
+    crash = {"framework": "crewai", "latency_s": 15.0, "error": "ValueError: empty"}
+    m = matrix([*CLEAR_RUNS, crash], CLEAR_PROBES)
+    assert m["latency"] == "langgraph"
+    assert m["cost"] == "pydantic_ai"
+
+
+def test_only_one_framework_left_is_undecided():
+    from bakeoff.score import matrix
+
+    lg = [r for r in CLEAR_RUNS if r["framework"] == "langgraph"]
+    crashes = [
+        {"framework": fw, "latency_s": 1.0, "error": "boom"}
+        for fw in ("pydantic_ai", "crewai")
+    ]
+    m = matrix(lg + crashes, CLEAR_PROBES)
+    assert m["latency"] == m["cost"] == "undecided"

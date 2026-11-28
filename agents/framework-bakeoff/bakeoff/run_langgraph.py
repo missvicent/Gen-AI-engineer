@@ -51,10 +51,20 @@ def run_langgraph(
     final = app.invoke({"messages": [("user", query)]}, config)
 
     tool_calls = []
+    tokens_in = tokens_out = 0
     for m in final["messages"]:
         if isinstance(m, AIMessage):
             for c in m.tool_calls:
                 tool_calls.append(ToolCall(name=c["name"], args=c["args"]))
+            if m.usage_metadata:  # one count per model call; None from the fake
+                tokens_in += m.usage_metadata["input_tokens"]
+                tokens_out += m.usage_metadata["output_tokens"]
     answer = final["messages"][-1].content
 
-    return Result(answer=answer, tool_calls=tool_calls, framework="langgraph")
+    return Result(
+        answer=answer,
+        tool_calls=tool_calls,
+        framework="langgraph",
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+    )

@@ -27,16 +27,20 @@ def fewest_lines(probes: dict) -> str:
 
 
 def by_framework(runs: list[dict], field: str) -> dict[str, list[float]]:
-    """{"langgraph": [1.0, 1.1, ...], ...}: one field of every run, per framework."""
+    """{"langgraph": [1.0, 1.1, ...], ...}: one field of every run, per framework.
+    Crashed runs ("error", no measurements) are skipped."""
     out: dict[str, list[float]] = defaultdict(list)
     for r in runs:
-        out[r["framework"]].append(r[field])
+        if "error" not in r:
+            out[r["framework"]].append(r[field])
     return out
 
 
 def fastest(runs: list[dict]) -> str:
     """latency: the lowest median wins, if the gap beats its own spread."""
     times = by_framework(runs, "latency_s")
+    if len(times) < 2:  # nothing to compare against
+        return UNDECIDED
     (best, m1), (_, m2) = sorted(
         ((fw, median(t)) for fw, t in times.items()), key=lambda x: x[1]
     )[:2]
@@ -47,6 +51,8 @@ def fastest(runs: list[dict]) -> str:
 def cheapest(runs: list[dict]) -> str:
     """cost: the lowest average cost wins, if it is strictly lower."""
     costs = by_framework(runs, "cost_usd")
+    if len(costs) < 2:
+        return UNDECIDED
     (best, c1), (_, c2) = sorted(
         ((fw, mean(c)) for fw, c in costs.items()), key=lambda x: x[1]
     )[:2]
