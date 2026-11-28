@@ -23,6 +23,8 @@ class Result:
     answer: str
     tool_calls: list[ToolCall]
     framework: str
+    tokens_in: int = 0  # 0 = not reported (the fake models send none)
+    tokens_out: int = 0
 
 
 def used_the_tool(result: Result) -> bool:

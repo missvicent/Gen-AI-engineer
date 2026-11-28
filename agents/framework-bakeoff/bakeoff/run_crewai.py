@@ -21,7 +21,8 @@ load_dotenv()
 def run_crewai(query: str, lookup: Callable[..., dict], model: Any = None) -> Result:
     if model is None:
         model = LLM(
-            model="openai/qwen3.5:9b",
+            model="qwen3.5:9b",
+            provider="openai",  # "openai/qwen..." would fall back to LiteLLM
             api_key=os.getenv("OLLAMA_API_KEY", "ollama"),
             base_url=os.getenv("BASE_URL"),
         )
@@ -44,4 +45,11 @@ def run_crewai(query: str, lookup: Callable[..., dict], model: Any = None) -> Re
     )
 
     out = agent.kickoff(query)
-    return Result(answer=out.raw, tool_calls=calls, framework="crewai")
+    usage = out.usage_metrics or {}  # a dict, or None
+    return Result(
+        answer=out.raw,
+        tool_calls=calls,
+        framework="crewai",
+        tokens_in=usage.get("prompt_tokens", 0),
+        tokens_out=usage.get("completion_tokens", 0),
+    )
