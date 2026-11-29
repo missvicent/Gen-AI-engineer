@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from assistant.tools import Tool
+from assistant.tools import REGISTRY, Tool
 
 
 @dataclass
@@ -57,20 +57,39 @@ def run(
     max_steps: int = 8,
     consume: Consumer | None = None,
 ) -> AgentResult:
-    # TODO: loop to max_steps; final step -> set text and return. Unknown tool ->
-    # error observation, keep going. Executed tool -> audit "ran: <tool>"
-    # (observe.py derives step_count from the audit list — skip this and a
-    # successful multi-tool run reports zero steps).
-    #
-    # Gated tools take approval one of two ways:
-    #   * `approvals` — a name -> bool allow-list. The teaching form: enough to
-    #     show that a gated tool pauses.
-    #   * `consume`   — the production form. Call it with the tool name and the
-    #     EXACT args of the step about to run, right before running it. A returned
-    #     id means a grant was spent (record it in result.approval_ids); None
-    #     means pause. Taking it here, rather than reading a snapshot from before
-    #     the loop, is what makes the grant bind to the real arguments and what
-    #     stops two concurrent runs from spending the same approval.
-    # Either way, no approval -> record a Pending, audit
-    # "paused for approval: <tool>", return.
-    raise NotImplementedError
+    if registry is None:
+        registry = REGISTRY
+    result = AgentResult()
+    steps = 0
+    history = []
+    while steps < max_steps:
+        q = decide(goal, history)
+        steps += 1
+        if q.is_final:
+            result.text = q.answer
+            return result
+        if q.tool not in registry:
+            history.append((q, f"error: unknown tool {q.tool}"))
+            continue
+        t = registry[q.tool]
+        if t.requires_approval:
+            if consume is not None:
+                grant = consume(q.tool, q.args)
+                if grant is None:
+                    result.pending = Pending(q.tool, q.args)
+                    result.audit.append(f"paused for approval: {q.tool}")
+                    return result
+                else:
+                    result.approval_ids[q.tool] = grant
+            else:
+                approved = (approvals or {}).get(q.tool, False)
+                if not approved:
+                    result.pending = Pending(q.tool, q.args)
+                    result.audit.append(f"paused for approval: {q.tool}")
+                    return result
+
+        observation = t.fn(**q.args)
+        result.audit.append(f"ran: {q.tool}")
+        result.calls.append(q)
+        history.append((q, observation))
+    return result

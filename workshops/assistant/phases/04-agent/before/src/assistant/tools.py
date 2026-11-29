@@ -29,6 +29,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from assistant.dates import is_date_in_range
+
 
 @dataclass
 class Tool:
@@ -41,16 +43,21 @@ class Tool:
 
 
 def required_args_of(fn: Callable[..., Any]) -> tuple[str, ...]:
-    """The parameters a callable cannot be invoked without.
+    try:
+        sig = inspect.signature(fn)
+    except (ValueError, TypeError):
+        return ()
 
-    TODO 1: read these off `inspect.signature(fn)` rather than accepting a
-    hand-written list, so a tool cannot declare one set and accept another.
-    Count a parameter only when it has no default. `*args`/`**kwargs` carry no
-    names, so skip them — a planner cannot fill what the function will not name.
-    Callables with no introspectable signature should return () rather than
-    raise: an un-plannable tool is a smaller problem than a crash at import.
-    """
-    raise NotImplementedError
+    names = []
+
+    for p in sig.parameters.values():
+        if p.default is inspect.Parameter.empty and p.kind not in (
+            inspect.Parameter.VAR_POSITIONAL,
+            inspect.Parameter.VAR_KEYWORD,
+        ):
+            names.append(p.name)
+
+    return tuple(names)
 
 
 def tool(fn: Callable[..., Any], *, requires_approval: bool) -> Tool:
@@ -79,13 +86,30 @@ def rewrap(original: Tool, fn: Callable[..., Any]) -> Tool:
 
 # --- stubbed connectors (read-only) ---
 def read_emails(since: str = "today", limit: int = 20) -> list[dict]:
-    """Read recent emails from the inbox (read-only).
+    emails = [
+        {
+            "date": "2026-11-28T09:14:00Z",
+            "from": "boss@example.com",
+            "subject": "Q3 report",
+            "snippet": "Can you send me the Q3 numbers before Friday?",
+        },
+        {
+            "date": "2026-11-27T16:02:00Z",
+            "from": "billing@supplier.com",
+            "subject": "Invoice INV-88231 overdue",
+            "snippet": "Your invoice is 30 days past due. Please pay to avoid a late fee.",
+        },
+        {
+            "date": "2026-11-23T08:30:00Z",
+            "from": "team@example.com",
+            "subject": "Standup moved",
+            "snippet": "Tomorrow's standup moves to 10:30.",
+        },
+    ]
 
-    Use to check, read, list or summarize email, inbox or mail.
-    """
-    # TODO 2: return a small list of email dicts (from/subject/snippet), capped
-    # at `limit`. A stub is fine — the point is that it is read-only.
-    raise NotImplementedError
+    filter_by = [email for email in emails if is_date_in_range(email["date"], since)]
+
+    return filter_by[:limit]
 
 
 def read_news(url: str = "") -> str:
@@ -122,4 +146,4 @@ def schedule_event(title: str, start_iso: str, duration_min: int = 30) -> dict:
 # read_emails/read_news are read-only (False); send_telegram/schedule_event are
 # irreversible (True). agent.run() reads this map to decide what to gate, and
 # planner.py reads it to decide what can be chosen at all.
-REGISTRY: dict[str, Tool] = {}
+REGISTRY: dict[str, Tool] = {"read_emails": tool(read_emails, requires_approval=False)}
