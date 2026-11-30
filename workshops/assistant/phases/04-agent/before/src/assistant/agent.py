@@ -6,11 +6,12 @@ never fire without approval; the loop has a hard step cap.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from assistant.tools import Tool
+from assistant.tools import REGISTRY, Tool
 
 
 @dataclass
@@ -49,6 +50,37 @@ Decider = Callable[[str, list[tuple[Step, Any]]], Step]
 Consumer = Callable[[str, dict[str, Any]], "str | None"]
 
 
+def is_approved(
+    q: Step,
+    approvals: dict[str, bool] | None,
+    consume: Consumer | None,
+    result: AgentResult,
+) -> bool:
+    """True when this exact call may run; a spent grant lands in approval_ids."""
+    if consume is None:
+        return (approvals or {}).get(q.tool, False)
+    grant = consume(q.tool, q.args)
+    if grant is None:
+        return False
+    result.approval_ids[q.tool] = grant
+    return True
+
+
+def call_tool(
+    q: Step, registry: dict[str, Tool], approved: Callable[[Step], bool]
+) -> tuple[str, Any]:
+    """Run one step. Returns ("ran" | "error" | "paused", observation)."""
+    t = registry.get(q.tool)
+    if t is None:
+        return "error", f"error: unknown tool {q.tool}"
+    if t.requires_approval and not approved(q):
+        return "paused", None
+    try:
+        return "ran", t.fn(**q.args)
+    except Exception as e:
+        return "error", f"error: {q.tool} failed: {e}"
+
+
 def run(
     goal: str,
     decide: Decider,
@@ -56,21 +88,31 @@ def run(
     registry: dict[str, Tool] | None = None,
     max_steps: int = 8,
     consume: Consumer | None = None,
+    timeout_s: float | None = None,
 ) -> AgentResult:
-    # TODO: loop to max_steps; final step -> set text and return. Unknown tool ->
-    # error observation, keep going. Executed tool -> audit "ran: <tool>"
-    # (observe.py derives step_count from the audit list — skip this and a
-    # successful multi-tool run reports zero steps).
-    #
-    # Gated tools take approval one of two ways:
-    #   * `approvals` — a name -> bool allow-list. The teaching form: enough to
-    #     show that a gated tool pauses.
-    #   * `consume`   — the production form. Call it with the tool name and the
-    #     EXACT args of the step about to run, right before running it. A returned
-    #     id means a grant was spent (record it in result.approval_ids); None
-    #     means pause. Taking it here, rather than reading a snapshot from before
-    #     the loop, is what makes the grant bind to the real arguments and what
-    #     stops two concurrent runs from spending the same approval.
-    # Either way, no approval -> record a Pending, audit
-    # "paused for approval: <tool>", return.
-    raise NotImplementedError
+    registry = REGISTRY if registry is None else registry
+    result = AgentResult()
+    history: list[tuple[Step, Any]] = []
+    start = time.monotonic()
+    for _ in range(max_steps):
+        time_passed = time.monotonic() - start
+        if timeout_s is not None and time_passed >= timeout_s:
+            result.audit.append("stopped: timeout")
+            return result
+        q = decide(goal, history)
+        if q.is_final:
+            result.text = q.answer
+            return result
+        outcome, observation = call_tool(
+            q, registry, lambda s: is_approved(s, approvals, consume, result)
+        )
+        if outcome == "paused":
+            result.pending = Pending(q.tool, q.args)
+            result.audit.append(f"paused for approval: {q.tool}")
+            return result
+        if outcome == "ran":
+            result.audit.append(f"ran: {q.tool}")
+            result.calls.append(q)
+        history.append((q, observation))
+    result.audit.append("stopped: step cap")
+    return result

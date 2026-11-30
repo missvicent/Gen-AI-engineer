@@ -18,7 +18,13 @@ def _jsonl(path: Path) -> list[dict]:
 
 GOLDEN = _jsonl(EVALS / "golden.jsonl")
 CORPUS = _jsonl(EVALS / "corpus.jsonl")
-ABSTAIN = [c for c in GOLDEN if c.get("expects_abstention")]
+# Near-miss rows retrieve a relevant doc that lacks the fact; the answer step
+# must abstain on those, not retrieval.
+ABSTAIN = [
+    c
+    for c in GOLDEN
+    if c.get("expects_abstention") and not c.get("source", "").startswith("near-miss")
+]
 
 
 @pytest.fixture(scope="module")
