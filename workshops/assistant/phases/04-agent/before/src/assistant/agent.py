@@ -6,6 +6,7 @@ never fire without approval; the loop has a hard step cap.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -49,6 +50,37 @@ Decider = Callable[[str, list[tuple[Step, Any]]], Step]
 Consumer = Callable[[str, dict[str, Any]], "str | None"]
 
 
+def is_approved(
+    q: Step,
+    approvals: dict[str, bool] | None,
+    consume: Consumer | None,
+    result: AgentResult,
+) -> bool:
+    """True when this exact call may run; a spent grant lands in approval_ids."""
+    if consume is None:
+        return (approvals or {}).get(q.tool, False)
+    grant = consume(q.tool, q.args)
+    if grant is None:
+        return False
+    result.approval_ids[q.tool] = grant
+    return True
+
+
+def call_tool(
+    q: Step, registry: dict[str, Tool], approved: Callable[[Step], bool]
+) -> tuple[str, Any]:
+    """Run one step. Returns ("ran" | "error" | "paused", observation)."""
+    t = registry.get(q.tool)
+    if t is None:
+        return "error", f"error: unknown tool {q.tool}"
+    if t.requires_approval and not approved(q):
+        return "paused", None
+    try:
+        return "ran", t.fn(**q.args)
+    except Exception as e:
+        return "error", f"error: {q.tool} failed: {e}"
+
+
 def run(
     goal: str,
     decide: Decider,
@@ -56,40 +88,31 @@ def run(
     registry: dict[str, Tool] | None = None,
     max_steps: int = 8,
     consume: Consumer | None = None,
+    timeout_s: float | None = None,
 ) -> AgentResult:
-    if registry is None:
-        registry = REGISTRY
+    registry = REGISTRY if registry is None else registry
     result = AgentResult()
-    steps = 0
-    history = []
-    while steps < max_steps:
+    history: list[tuple[Step, Any]] = []
+    start = time.monotonic()
+    for _ in range(max_steps):
+        time_passed = time.monotonic() - start
+        if timeout_s is not None and time_passed >= timeout_s:
+            result.audit.append("stopped: timeout")
+            return result
         q = decide(goal, history)
-        steps += 1
         if q.is_final:
             result.text = q.answer
             return result
-        if q.tool not in registry:
-            history.append((q, f"error: unknown tool {q.tool}"))
-            continue
-        t = registry[q.tool]
-        if t.requires_approval:
-            if consume is not None:
-                grant = consume(q.tool, q.args)
-                if grant is None:
-                    result.pending = Pending(q.tool, q.args)
-                    result.audit.append(f"paused for approval: {q.tool}")
-                    return result
-                else:
-                    result.approval_ids[q.tool] = grant
-            else:
-                approved = (approvals or {}).get(q.tool, False)
-                if not approved:
-                    result.pending = Pending(q.tool, q.args)
-                    result.audit.append(f"paused for approval: {q.tool}")
-                    return result
-
-        observation = t.fn(**q.args)
-        result.audit.append(f"ran: {q.tool}")
-        result.calls.append(q)
+        outcome, observation = call_tool(
+            q, registry, lambda s: is_approved(s, approvals, consume, result)
+        )
+        if outcome == "paused":
+            result.pending = Pending(q.tool, q.args)
+            result.audit.append(f"paused for approval: {q.tool}")
+            return result
+        if outcome == "ran":
+            result.audit.append(f"ran: {q.tool}")
+            result.calls.append(q)
         history.append((q, observation))
+    result.audit.append("stopped: step cap")
     return result

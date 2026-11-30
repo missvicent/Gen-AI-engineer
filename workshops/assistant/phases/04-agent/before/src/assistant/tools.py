@@ -27,7 +27,12 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+from bs4 import BeautifulSoup
 
 from assistant.dates import is_date_in_range
 
@@ -86,6 +91,10 @@ def rewrap(original: Tool, fn: Callable[..., Any]) -> Tool:
 
 # --- stubbed connectors (read-only) ---
 def read_emails(since: str = "today", limit: int = 20) -> list[dict]:
+    """Read recent emails from the inbox (read-only).
+
+    Use to check, read, list or summarize email, inbox or mail.
+    """
     emails = [
         {
             "date": "2026-11-28T09:14:00Z",
@@ -117,8 +126,22 @@ def read_news(url: str = "") -> str:
 
     Use to read the news, headlines or current articles.
     """
-    # TODO 3: return some page text. Read-only; no side effects.
-    raise NotImplementedError
+    try:
+        resp = urlopen(url, timeout=10)
+        raw = resp.read()
+        html = raw.decode("utf-8", errors="replace")
+        soup = BeautifulSoup(html, "html.parser")
+        for tag in soup(["script", "style"]):
+            tag.decompose()
+        return soup.get_text(separator=" ", strip=True)
+    except ValueError:
+        return "error: malformed URL (invalid or missing scheme)"
+    except TimeoutError:
+        return "error: request timed out"
+    except HTTPError as e:
+        return f"error: HTTP {e.code}"
+    except URLError as e:
+        return f"error: network ({e.reason})"
 
 
 # --- gated connectors (irreversible) ---
@@ -128,8 +151,9 @@ def send_telegram(chat_id: str, message: str) -> dict:
     Use when the goal is to message, notify, tell, alert or ping the team or a
     person. IRREVERSIBLE — requires approval.
     """
-    # TODO 4: validate chat_id/message, then return a sent-confirmation dict.
-    raise NotImplementedError
+    if chat_id.strip() and message.strip():
+        return {"status": "sent", "chat_id": chat_id, "message": message}
+    return {"status": "error", "error": "chat_id and message are required"}
 
 
 def schedule_event(title: str, start_iso: str, duration_min: int = 30) -> dict:
@@ -138,12 +162,24 @@ def schedule_event(title: str, start_iso: str, duration_min: int = 30) -> dict:
     Use to schedule, book or add a meeting or appointment to the calendar.
     IRREVERSIBLE — requires approval.
     """
-    # TODO 5: validate title/start_iso, then return a created-event dict.
-    raise NotImplementedError
+    try:
+        datetime.fromisoformat(start_iso)
+        if title.strip() and start_iso.strip():
+            return {
+                "status": "created",
+                "title": title,
+                "start_iso": start_iso,
+                "duration_min": duration_min,
+            }
+        else:
+            return {"status": "error", "error": "title cannot be empty"}
+    except ValueError:
+        return {"status": "error", "error": "start_iso must be an ISO date"}
 
 
-# TODO 6: register all four tools with `tool(fn, requires_approval=...)`.
-# read_emails/read_news are read-only (False); send_telegram/schedule_event are
-# irreversible (True). agent.run() reads this map to decide what to gate, and
-# planner.py reads it to decide what can be chosen at all.
-REGISTRY: dict[str, Tool] = {"read_emails": tool(read_emails, requires_approval=False)}
+REGISTRY: dict[str, Tool] = {
+    "read_emails": tool(read_emails, requires_approval=False),
+    "read_news": tool(read_news, requires_approval=False),
+    "send_telegram": tool(send_telegram, requires_approval=True),
+    "schedule_event": tool(schedule_event, requires_approval=True),
+}

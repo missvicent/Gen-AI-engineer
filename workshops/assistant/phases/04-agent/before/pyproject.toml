@@ -12,6 +12,7 @@ dependencies = [
   # an issuer-signed token would make the claim false in the only place it counts.
   "pyjwt[crypto]>=2.8,<3",
   "pytest>=8,<9",
+  "beautifulsoup4>=4.15.0",
 ]
 
 [tool.ruff]
