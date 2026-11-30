@@ -25,6 +25,7 @@ Derive them from the signature and the two cannot drift.
 from __future__ import annotations
 
 import inspect
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,8 +34,12 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from bs4 import BeautifulSoup
+from dotenv import load_dotenv
+from openai import OpenAI
 
 from assistant.dates import is_date_in_range
+
+load_dotenv()
 
 
 @dataclass
@@ -177,9 +182,37 @@ def schedule_event(title: str, start_iso: str, duration_min: int = 30) -> dict:
         return {"status": "error", "error": "start_iso must be an ISO date"}
 
 
+def summarize_inbox(since: str = "today", limit: int = 20) -> str:
+    """Summarize recent emails in a few bullet points, on a local model (read-only).
+
+    Use when the goal asks for a summary, digest or overview of the inbox.
+    """
+    email = read_emails(since, limit)
+    text = "\n".join(f"- {e['from']}: {e['subject']} — {e['snippet']}" for e in email)
+    try:
+        client = OpenAI(
+            base_url=os.getenv("BASE_URL", "http://localhost:11434/v1"),
+            api_key=os.getenv("OLLAMA_API_KEY", "ollama"),
+        )
+        response = client.chat.completions.create(
+            model="qwen2.5:7b-instruct",
+            messages=[
+                {
+                    "role": "user",
+                    "content": "Summarize these emails in 3 short bullet points. "
+                    f"Answer in English.\n{text}",
+                }
+            ],
+        )
+        return response.choices[0].message.content
+    except Exception as e:
+        return f"error: {e}"
+
+
 REGISTRY: dict[str, Tool] = {
     "read_emails": tool(read_emails, requires_approval=False),
     "read_news": tool(read_news, requires_approval=False),
     "send_telegram": tool(send_telegram, requires_approval=True),
     "schedule_event": tool(schedule_event, requires_approval=True),
+    "summarize_inbox": tool(summarize_inbox, requires_approval=False),
 }
