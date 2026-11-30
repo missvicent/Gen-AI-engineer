@@ -182,6 +182,46 @@ def schedule_event(title: str, start_iso: str, duration_min: int = 30) -> dict:
         return {"status": "error", "error": "start_iso must be an ISO date"}
 
 
+def ask_model(prompt: str, base_url: str, api_key: str, model: str) -> str:
+    """One chat call to any OpenAI-compatible server; failures come back as data."""
+    try:
+        client = OpenAI(base_url=base_url, api_key=api_key)
+        response = client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return response.choices[0].message.content or ""
+    except Exception as e:
+        return f"error: {e}"
+
+
+def looks_ok(answer: str) -> bool:
+    """True when a model answer is usable; False means escalate."""
+    text = answer.strip()
+    return bool(text) and not text.startswith("error:")
+
+
+def ask_local_first(prompt: str) -> str:
+    """Ask the local model; escalate once to a hosted model only if that fails."""
+    local = ask_model(
+        prompt,
+        os.getenv("BASE_URL", "http://localhost:11434/v1"),
+        os.getenv("OLLAMA_API_KEY", "ollama"),
+        "qwen2.5:7b-instruct",
+    )
+    if looks_ok(local):
+        return local
+
+    # Escalate only when the local answer failed AND a hosted model is configured;
+    # without both env vars this never spends money.
+    key = os.getenv("OPENAI_API_KEY")
+    model = os.getenv("HOSTED_MODEL")
+    if not key or not model:
+        return local
+    hosted_url = os.getenv("OPENAI_API_URL", "https://api.openai.com/v1")
+    return ask_model(prompt, hosted_url, key, model)
+
+
 def summarize_inbox(since: str = "today", limit: int = 20) -> str:
     """Summarize recent emails in a few bullet points, on a local model (read-only).
 
@@ -189,24 +229,8 @@ def summarize_inbox(since: str = "today", limit: int = 20) -> str:
     """
     email = read_emails(since, limit)
     text = "\n".join(f"- {e['from']}: {e['subject']} — {e['snippet']}" for e in email)
-    try:
-        client = OpenAI(
-            base_url=os.getenv("BASE_URL", "http://localhost:11434/v1"),
-            api_key=os.getenv("OLLAMA_API_KEY", "ollama"),
-        )
-        response = client.chat.completions.create(
-            model="qwen2.5:7b-instruct",
-            messages=[
-                {
-                    "role": "user",
-                    "content": "Summarize these emails in 3 short bullet points. "
-                    f"Answer in English.\n{text}",
-                }
-            ],
-        )
-        return response.choices[0].message.content
-    except Exception as e:
-        return f"error: {e}"
+    prompt = f"Summarize these emails in 3 short bullet points. Answer in English.\n{text}"
+    return ask_local_first(prompt)
 
 
 REGISTRY: dict[str, Tool] = {
