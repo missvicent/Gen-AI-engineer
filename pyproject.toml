@@ -58,6 +58,7 @@ pythonpath = [
     "evals/ci-gate",
     "agents/react-from-scratch",
     "agents/tools",
+    "memory/memory-types",
 ]
 # importlib mode lets same-named test files (test_integration.py, ...) coexist across lessons.
 addopts = "--import-mode=importlib"
