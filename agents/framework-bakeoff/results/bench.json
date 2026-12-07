@@ -1,0 +1,137 @@
+[
+  {
+    "framework": "langgraph",
+    "latency_s": 13.727,
+    "tokens_in": 729,
+    "tokens_out": 134,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says: \"call dentist\"."
+  },
+  {
+    "framework": "langgraph",
+    "latency_s": 4.809,
+    "tokens_in": 729,
+    "tokens_out": 100,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says \"call dentist\"."
+  },
+  {
+    "framework": "langgraph",
+    "latency_s": 4.575,
+    "tokens_in": 729,
+    "tokens_out": 96,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says: \"call dentist\""
+  },
+  {
+    "framework": "langgraph",
+    "latency_s": 6.278,
+    "tokens_in": 729,
+    "tokens_out": 135,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says: \"call dentist\""
+  },
+  {
+    "framework": "langgraph",
+    "latency_s": 5.148,
+    "tokens_in": 729,
+    "tokens_out": 109,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says: \"call dentist\"."
+  },
+  {
+    "framework": "pydantic_ai",
+    "latency_s": 6.204,
+    "tokens_in": 684,
+    "tokens_out": 99,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says: \"call dentist\""
+  },
+  {
+    "framework": "pydantic_ai",
+    "latency_s": 4.635,
+    "tokens_in": 682,
+    "tokens_out": 99,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says: \"call dentist\"."
+  },
+  {
+    "framework": "pydantic_ai",
+    "latency_s": 4.805,
+    "tokens_in": 688,
+    "tokens_out": 103,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says: \"call dentist\""
+  },
+  {
+    "framework": "pydantic_ai",
+    "latency_s": 6.052,
+    "tokens_in": 709,
+    "tokens_out": 124,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says \"call dentist\"."
+  },
+  {
+    "framework": "pydantic_ai",
+    "latency_s": 4.948,
+    "tokens_in": 687,
+    "tokens_out": 101,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says: \"call dentist\""
+  },
+  {
+    "framework": "crewai",
+    "latency_s": 10.334,
+    "tokens_in": 570,
+    "tokens_out": 187,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says \"call dentist\"."
+  },
+  {
+    "framework": "crewai",
+    "latency_s": 10.712,
+    "tokens_in": 556,
+    "tokens_out": 232,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says \"call dentist\"."
+  },
+  {
+    "framework": "crewai",
+    "latency_s": 11.816,
+    "tokens_in": 557,
+    "tokens_out": 241,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says \"call dentist\""
+  },
+  {
+    "framework": "crewai",
+    "latency_s": 5.706,
+    "tokens_in": 563,
+    "tokens_out": 112,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says \"call dentist\"."
+  },
+  {
+    "framework": "crewai",
+    "latency_s": 8.128,
+    "tokens_in": 557,
+    "tokens_out": 172,
+    "cost_usd": 0.0,
+    "used_the_tool": true,
+    "answer": "Note 2 says \"call dentist\""
+  }
+]
