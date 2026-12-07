@@ -184,23 +184,45 @@ class VectorMemory:
               Scroll, not search: listing is not ranking, and there is no query here.
         TODO: return them sorted by `written_at` so a report reads chronologically.
         """
-        raise NotImplementedError("all() is yours to implement")
+        records = []
+        offset = None
+        while True:
+            batch, offset = self.client.scroll(
+                collection_name=self.collection,
+                scroll_filter=models.Filter(must=self._scope(kind)),
+                limit=100,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            records.extend(_to_memory(str(r.id), r.payload) for r in batch)
+            if offset is None:
+                break
+
+        return sorted(records, key=lambda m: m.written_at)
 
     # ----------------------------------------------------------- forget paths
     def forget(self, memory_id: str) -> None:
-        """Delete one row. A corrected fact must be *gone*, not ranked second.
-
-        TODO: `points_selector=models.PointIdsList(points=[memory_id])`.
-        """
-        raise NotImplementedError("forget() is yours to implement")
+        self.client.delete(
+            collection_name=self.collection,
+            points_selector=models.PointIdsList(points=[memory_id]),
+        )
 
     def forget_all(self, kind: Kind | None = None) -> int:
-        """Drop a whole namespace and return how many rows went.
+        count = self.client.count(
+            self.collection,
+            count_filter=models.Filter(must=self._scope(kind)),
+            exact=True,
+        ).count
 
-        TODO: `points_selector=models.FilterSelector(filter=models.Filter(must=...))`.
-              Count the rows BEFORE you delete them, for obvious reasons.
-        """
-        raise NotImplementedError("forget_all() is yours to implement")
+        self.client.delete(
+            collection_name=self.collection,
+            points_selector=models.FilterSelector(
+                filter=models.Filter(must=self._scope(kind))
+            ),
+        )
+
+        return count
 
     # ------------------------------------------------------------------ inner
     def _scope(self, kind: Kind | None) -> list[models.Condition]:
@@ -212,16 +234,21 @@ class VectorMemory:
         ]
 
     def _filter(self, kind: Kind, now: float | None) -> models.Filter:
-        """`(user, kind)` plus the TTL rule, evaluated by the store, not in Python.
-
-        TODO: `must=self._scope(kind)`.
-        TODO: the TTL clause needs `min_should` with `min_count=1`, because "not
-              expired" is two cases: `models.IsNullCondition(...)` for rows with no
-              expiry at all, and `models.Range(gte=cutoff)` for rows whose expiry is
-              still in the future. A plain range condition drops every `null` row —
-              a bug that looks like amnesia and takes an afternoon to find.
-        """
-        raise NotImplementedError("_filter() is yours to implement")
+        key = "expires_at"
+        cutoff = time.time() if now is None else now
+        return models.Filter(
+            must=self._scope(kind),
+            min_should=models.MinShould(
+                conditions=[
+                    models.IsNullCondition(is_null=models.PayloadField(key=key)),
+                    models.FieldCondition(
+                        key=key,
+                        range=models.Range(gte=cutoff),
+                    ),
+                ],
+                min_count=1,
+            ),
+        )
 
 
 def _to_memory(point_id: str, payload: dict, score: float = 0.0) -> Memory:
@@ -243,12 +270,19 @@ def classify(text: str) -> Kind:
     A deliberately dumb rule-based router, so the *decision* stays visible in the
     data instead of hiding inside a prompt. Real systems use a small model here.
 
-    TODO: procedural = how to do a job ("retry ... on a 429", "always call X first").
-    TODO: episodic = a specific past event ("failed when", "last Tuesday", a date).
-    TODO: semantic = a durable fact about the user ("prefers", "works in", "is my").
-    TODO: anything else is working memory — this run, and no longer.
+    procedural: how to do a job ("retry", "always", "on a 429").
+    episodic: a specific past event ("failed when", "last tuesday").
+    semantic: a durable fact about the user ("prefers", "works in", "is my").
+    working: anything else — this run, and no longer.
     """
-    raise NotImplementedError("classify() is yours to implement")
+    lowered = text.lower()
+    if "retry" in lowered or "always" in lowered or "on a 429" in lowered:
+        return "procedural"
+    if "failed when" in lowered or "last tuesday" in lowered:
+        return "episodic"
+    if "prefers" in lowered or "works in" in lowered or "is my" in lowered:
+        return "semantic"
+    return "working"
 
 
 def report(store: VectorMemory, now: float | None = None) -> str:
