@@ -65,6 +65,7 @@ pythonpath = [
     "agents/hitl",
     "agents/framework-bakeoff",
     "memory/memory-types",
+    "memory/context-engineering",
 ]
 # importlib mode lets same-named test files (test_integration.py, ...) coexist across lessons.
 addopts = "--import-mode=importlib"
