@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from rapidfuzz import fuzz
 from rapidfuzz.utils import default_process
@@ -101,19 +101,21 @@ def tiktoken_counter(encoding: str = "o200k_base") -> Counter:
 def dedupe(lines: Iterable[Line], threshold: float = 92.0) -> list[Line]:
     """Drop repeats of the same claim, keeping the first (highest-ranked) copy.
 
+    Each line is compared with every line already kept, using
+    `fuzz.token_set_ratio(..., processor=default_process)`. A score of `threshold`
+    or more (0-100) counts as a duplicate, so the line is skipped. Input order is
+    kept, so pass lines best-first.
+
     Near-duplicates, not just exact ones: the same fact recalled from two sessions
-    almost never matches character for character. Same tool and the same
-    `default_process` normalisation as the Phase 3 golden set, for the same reason —
-    without it, one comma drops a true duplicate below the threshold.
+    almost never matches character for character. `default_process` (lowercase,
+    no punctuation) matters: without it, one comma drops a true duplicate below
+    the threshold — the Phase 3 golden set learned this too.
 
     Duplicate context is worse than useless: it spends budget AND makes a claim look
     corroborated when it was merely stored twice.
+
+    Cost is O(n²) comparisons; fine for a context window of a few dozen lines.
     """
-    # TODO: keep the first copy of each claim; compare with
-    #       `fuzz.token_set_ratio(a, b, processor=default_process)` >= threshold
-    #       (both come from `rapidfuzz`; you add the imports).
-    #       The processor is not optional — without it one comma drops a true
-    #       duplicate below the threshold (the Phase 3 golden set learned this too).
     kept: list[Line] = []
     for line in lines:
         if not any(
@@ -131,8 +133,11 @@ def evict_superseded(lines: Sequence[Line]) -> list[Line]:
     A correction has to *delete*, not outrank. Two versions of one fact in the
     window is how a model ends up choosing the stale one.
     """
-    # TODO: collect every id named in some line's `supersedes`, then drop those lines.
-    raise NotImplementedError("evict_superseded() is yours to implement")
+    replaced: set[str] = set()
+    for line in lines:
+        replaced.update(line.supersedes)
+
+    return [line for line in lines if line.id not in replaced]
 
 
 def compress(
@@ -140,15 +145,22 @@ def compress(
 ) -> list[Line]:
     """Fold all but the last `keep_last` lines into one summary line.
 
-    The summary is a lossy WRITE, which is exactly why it carries the ids it came
-    from: when the summary turns out to have laundered a guess into a fact, you can
-    still say which turns produced it.
+    The summary's id and source name the lines it came from, so a wrong summary
+    can be traced back to its turns.
     """
-    # TODO: nothing to do if there are `keep_last` lines or fewer.
-    # TODO: summarize the older lines into ONE line, keep the recent ones verbatim.
-    # TODO: the summary's id and source must name the lines it came from — a summary
-    #       that cannot be traced back is how a laundered guess becomes a fact.
-    raise NotImplementedError("compress() is yours to implement")
+    if len(lines) <= keep_last:
+        return list(lines)
+    recent_lines = lines[-keep_last:]
+    old_lines = lines[:-keep_last]
+    summary = summarize(" ".join(line.text for line in old_lines))
+    old_ids = [line.id for line in old_lines]
+    joined_ids = ",".join(old_ids)
+    summary_line = Line(
+        id="sum(" + joined_ids + ")",
+        text=summary,
+        source="summary of " + joined_ids,
+    )
+    return [summary_line, *recent_lines]
 
 
 def facts_preserved(summary: str, facts: Sequence[str]) -> list[str]:
@@ -179,16 +191,27 @@ def assemble(
     if they alone blow the budget you get a `BudgetError` instead of an agent that
     silently lost its own instructions.
     """
-    # TODO: refuse a non-positive budget.
-    # TODO: task + pinned lines go in FIRST — mark them pinned with
-    #       `dataclasses.replace(line, pinned=True)`, which you import — and if
-    #       they alone exceed the budget, raise BudgetError with a message that says
-    #       what to do about it. Silently dropping your own instructions is worse.
-    # TODO: then evict superseded lines, dedupe, and rank by score descending.
-    # TODO: fill until the next line would not fit — park it WHOLE and keep going.
-    #       Never truncate: half a fact reads as a whole fact to the model.
-    # TODO: return a Context carrying tokens, budget and the parked lines.
-    raise NotImplementedError("assemble() is yours to implement")
+    if budget_tokens <= 0:
+        raise BudgetError(f"budget_tokens must be > 0, got {budget_tokens}")
+    pins = [replace(line, pinned=True) for line in pinned]
+    used = count(task) + sum(count(line.text) for line in pins)
+    if used > budget_tokens:
+        raise BudgetError(
+            f"task + pinned need {used} tokens but the budget is {budget_tokens}: "
+            "raise the budget or pin less"
+        )
+    kept = evict_superseded(candidates)
+    kept = dedupe(kept)
+    ranked = sorted(kept, key=lambda line: line.score, reverse=True)
+    lines = pins
+    parked: list[Line] = []
+    for line in ranked:
+        if used + count(line.text) <= budget_tokens:
+            lines.append(line)
+            used += count(line.text)
+        else:
+            parked.append(line)
+    return Context(lines=lines, tokens=used, budget=budget_tokens, parked=parked)
 
 
 def report(context: Context) -> str:
