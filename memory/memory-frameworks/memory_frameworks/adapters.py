@@ -108,17 +108,40 @@ class Mem0Store:
     def recall(
         self, kind: Kind, query: str, k: int = 5, now: float | None = None
     ) -> list[Memory]:
-        """TODO: `self.client.search(query, filters={"user_id": ...}, top_k=k)`.
+        """`self.client.search(query, filters={"user_id": ns}, top_k=k * 4)`.
 
         Two traps: it is `filters=`, not the `user_id=` kwarg you will find in older
-        tutorials (that is the 1.x API), and it is `top_k`, not `limit`. Map each row
-        in `["results"]` onto our `Memory`, pulling the source back out of `metadata`.
+        tutorials (that is the 1.x API), and it is `top_k`, not `limit`. The result is
+        a dict; each row in `["results"]` is a plain dict too (brackets, not dots):
+        `{"id", "memory", "score", "metadata": {"source", "expires_at"}}`.
 
-        Expiry is ours to enforce (see `write`): ask for more than `k`, skip rows whose
-        `metadata["expires_at"]` has passed (`now`, or the real clock when None), then
-        cut to `k`.
+        Expiry is ours to enforce (see `write`): we ask for `k * 4`, skip rows whose
+        `metadata["expires_at"]` has passed (`now`, or the real clock when None), keep
+        Mem0's own similarity `score`, sort best first and cut to `k`.
         """
-        raise NotImplementedError("Mem0Store.recall is yours to implement")
+        moment = time.time() if now is None else now
+        user_id = self._namespace(kind)
+        items = self.client.search(query, filters={"user_id": user_id}, top_k=k * 4)
+        results = []
+        for item in items["results"]:
+            memory_id = item["id"]
+            expires_at = item["metadata"].get("expires_at")
+            source = item["metadata"]["source"]
+            content = item["memory"]
+            score = item["score"]
+            if expires_at is not None and expires_at <= moment:
+                continue  # expired: skip it
+            results.append(
+                Memory(
+                    id=memory_id,
+                    kind=kind,
+                    text=content,
+                    source=source,
+                    expires_at=expires_at,
+                    score=score,
+                )
+            )
+        return sorted(results, key=lambda m: m.score, reverse=True)[:k]
 
     def forget(self, memory_id: str) -> None:
         self.client.delete(memory_id)
@@ -214,17 +237,16 @@ class LangMemStore:
     def recall(
         self, kind: Kind, query: str, k: int = 5, now: float | None = None
     ) -> list[Memory]:
-        """TODO: read from the LangGraph store:
-        `self.store.search(ns, query=..., limit=...)`.
+        """Read straight from the LangGraph store, where the data actually lives.
 
-        Then two things the framework will not do for you:
-          * unwrap the stored value with `_unwrap` — print `item.value` once and you
-            will see why that helper exists
-          * enforce the TTL yourself. LangMem and the LangGraph store have no expiry
-            concept, so "expired" means whatever YOUR contract says it means. This is
-            what owning the interface buys you.
-        Fetch more candidates than `k`, score with `overlap` (from `store.py`), cut to
-        `k`.
+        Two things the framework will not do for us:
+          * unwrap the stored value: rows look like `{"content": {fact}}`, so
+            `_unwrap` returns the inner `{"content", "source", "expires_at"}`
+          * enforce the TTL. LangMem and the LangGraph store have no expiry concept,
+            so "expired" means whatever OUR contract says: skip a row whose
+            `expires_at` is at or before `now` (or the real clock when None)
+        We fetch `k * 4` candidates because expired ones are dropped after the
+        search, then score with `overlap`, sort best first and cut to `k`.
         """
         moment = time.time() if now is None else now
         items = self.store.search(self._namespace(kind), query=query, limit=k * 4)
