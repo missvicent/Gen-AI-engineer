@@ -188,12 +188,18 @@ def quality(crew: CrewRun, tasks: Sequence[Task]) -> float:
           `TIERS` is >= the index of their `min_tier`. No tasks means 1.0, not a
           ZeroDivisionError.
     """
-    count = 0.0
-    for task in tasks:
-        for val in crew.calls:
-            if 
 
-        
+    if not tasks:
+        return 1.0
+    tier_of = {call.task_id: call.tier for call in crew.calls}
+    good = 0
+    for task in tasks:
+        tier = tier_of.get(task.id)
+        if tier is None:
+            continue
+        if TIERS.index(tier) >= TIERS.index(task.min_tier):
+            good += 1
+    return good / len(tasks)
 
 
 def delegated(crew: CrewRun) -> bool:

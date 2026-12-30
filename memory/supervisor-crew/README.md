@@ -25,13 +25,19 @@ calls — the loop is what you're building, the arithmetic is given.
 
 ## Done when
 
-- [ ] `make check` is green (lint, types, fast tests).
-- [ ] `quality()` exposes the all-local route as cheapest *and* below 100% quality —
+- [x] `make check` is green (lint, types, fast tests).
+- [x] `quality()` exposes the all-local route as cheapest *and* below 100% quality —
       `test_the_cheapest_route_is_an_undeclared_quality_cut` is the test that says
       cheap-and-worse out loud.
-- [ ] An exploding researcher leaves the run `partial` with reasons in `crew.errors`
+- [x] An exploding researcher leaves the run `partial` with reasons in `crew.errors`
       while the writer still finishes its tasks
       (`test_one_exploding_worker_does_not_sink_the_run`).
+
+## Result
+
+Tiered routing costs $0.0213 against $0.0535 for all-frontier, 60% cheaper, with
+quality held at 100%; all-local costs $0 but drops quality to 40%, so it is a
+quality cut, not a saving.
 
 ## Stuck?
 

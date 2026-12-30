@@ -38,9 +38,13 @@ dev = [
     "pytest>=9.1.1",
     "ruff>=0.16.2",
 ]
-integration = [                      
+integration = [
    "ragas>=0.4,<0.5",
    "langchain-community>=0.3.27,<0.4",
+   "mem0ai>=2.0,<3",
+   "langmem>=0.0.30,<0.1",
+   "langchain-ollama>=1.0,<2",
+   "fastembed>=0.4,<1",
 ]
 [tool.pytest.ini_options]
 # Each entry is a lesson dir holding ONE uniquely-named package (never `src`), so
@@ -67,6 +71,7 @@ pythonpath = [
     "memory/memory-types",
     "memory/context-engineering",
     "memory/supervisor-crew",
+    "memory/memory-frameworks",
 ]
 # importlib mode lets same-named test files (test_integration.py, ...) coexist across lessons.
 addopts = "--import-mode=importlib"
